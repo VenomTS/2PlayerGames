@@ -1,62 +1,54 @@
-using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 
 namespace Shared;
 
-public class Messaging
+public static class Messaging
 {
     private const int BufferSize = 1024;
     
-    public static async Task SendMessage(NetworkStream stream, string message)
+    public static async Task SendMessage(WebSocket socket, string message)
     {
-        message = message.ToLower();
-        byte[] data = Encoding.UTF8.GetBytes(message);
-        int messageLength = data.Length;
+        if (socket.State != WebSocketState.Open)
+            return;
 
-        byte[] lengthBytes = BitConverter.GetBytes(messageLength);
-        await stream.WriteAsync(lengthBytes, 0, lengthBytes.Length);
+        var data = Encoding.UTF8.GetBytes(message);
+        var buffer = new ArraySegment<byte>(data);
 
-        int bytesSent = 0;
-        while (bytesSent < messageLength)
-        {
-            int chunkSize = Math.Min(BufferSize, messageLength - bytesSent);
-            await stream.WriteAsync(data, bytesSent, chunkSize);
-            bytesSent += chunkSize;
-        }
+        await socket.SendAsync(
+            buffer,
+            WebSocketMessageType.Text,
+            endOfMessage: true,
+            cancellationToken: CancellationToken.None
+        );
     }
-
-    public static async Task<string> ReceiveMessage(NetworkStream stream)
+    
+    public static async Task<string> ReceiveMessage(WebSocket socket)
     {
-        byte[] lengthBytes = new byte[4];
-        int bytesRead = 0;
+        var buffer = new byte[BufferSize];
+        var resultBuffer = new ArraySegment<byte>(buffer);
 
-        while (bytesRead < 4)
+        using var ms = new MemoryStream();
+
+        while (true)
         {
-            int read = await stream.ReadAsync(lengthBytes, bytesRead, 4 - bytesRead);
-            if (read == 0)
-                throw new IOException("Connection closed while reading message length");
-            bytesRead += read;
+            var result = await socket.ReceiveAsync(resultBuffer, CancellationToken.None);
+
+            if (result.MessageType == WebSocketMessageType.Close)
+                throw new IOException("WebSocket closed");
+
+            ms.Write(buffer, 0, result.Count);
+
+            if (result.EndOfMessage)
+                break;
         }
 
-        int messageLength = BitConverter.ToInt32(lengthBytes, 0);
-        byte[] data = new byte[messageLength];
-        int totalRead = 0;
-
-        while (totalRead < messageLength)
-        {
-            int chunkSize = Math.Min(BufferSize, messageLength - totalRead);
-            int read = await stream.ReadAsync(data, totalRead, chunkSize);
-            if (read == 0)
-                throw new IOException("Connection closed while reading the message");
-            totalRead += read;
-        }
-
-        return Encoding.UTF8.GetString(data);
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
-
-    public static async Task SendMessage(NetworkStream firstStream, NetworkStream secondStream, string message)
+    
+    public static async Task SendMessage(WebSocket firstSocket, WebSocket secondSocket, string message)
     {
-        await SendMessage(firstStream, message);
-        await SendMessage(secondStream, message);
+        await SendMessage(firstSocket, message);
+        await SendMessage(secondSocket, message);
     }
 }

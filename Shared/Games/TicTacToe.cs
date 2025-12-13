@@ -1,11 +1,12 @@
 using System.Net.Sockets;
+using System.Net.WebSockets;
 
 namespace Shared.Games;
 
-public class TicTacToe : Games
+public class TicTacToe : IGames
 {
-    private readonly TcpClient _playerX;
-    private readonly TcpClient _playerY;
+    private readonly WebSocket _playerX;
+    private readonly WebSocket _playerY;
 
     private static readonly Random random = new();
 
@@ -14,7 +15,7 @@ public class TicTacToe : Games
 
     private readonly PlayerMarkers[,] _board = new PlayerMarkers[Rows, Cols]; 
 
-    public TicTacToe(TcpClient[] players)
+    public TicTacToe(WebSocket[] players)
     {
         _playerX = players[0];
         _playerY = players[1];
@@ -29,12 +30,12 @@ public class TicTacToe : Games
     {
         for (var i = 0; i < Rows; i++)
         for (var j = 0; j < Cols; j++)
-            _board[i, j] = PlayerMarkers.UNOCCUPIED;
+            _board[i, j] = PlayerMarkers.Unoccupied;
     }
 
     public bool IsSetupRequired() => false;
 
-    public (TcpClient movePlayer, TcpClient waitingPlayer) GetPlayers(int moveCount)
+    public (WebSocket movePlayer, WebSocket waitingPlayer) GetPlayers(int moveCount)
     {
         return moveCount % 2 == 0 ? (_playerX, _playerY) : (_playerY, _playerX);
     }
@@ -45,57 +46,57 @@ public class TicTacToe : Games
         {
             if (_board[i, 0] == _board[i, 1] && 
                 _board[i, 1] == _board[i, 2] &&
-                _board[i, 0] != PlayerMarkers.UNOCCUPIED)
+                _board[i, 0] != PlayerMarkers.Unoccupied)
                 return true;
             
             if (_board[0, i] == _board[1, i] && 
                 _board[1, i] == _board[2, i] &&
-                _board[0, i] != PlayerMarkers.UNOCCUPIED)
+                _board[0, i] != PlayerMarkers.Unoccupied)
                 return true;
         }
 
         if (_board[0, 0] == _board[1, 1] &&
             _board[1, 1] == _board[2, 2] &&
-            _board[0, 0] != PlayerMarkers.UNOCCUPIED)
+            _board[0, 0] != PlayerMarkers.Unoccupied)
             return true;
 
         if (_board[2, 0] == _board[1, 1] &&
             _board[1, 1] == _board[0, 2] &&
-            _board[2, 0] != PlayerMarkers.UNOCCUPIED)
+            _board[2, 0] != PlayerMarkers.Unoccupied)
             return true;
         
         for(var i = 0; i < Rows; i++)
             for(var j = 0; j < Cols; j++)
-                if (_board[i, j] == PlayerMarkers.UNOCCUPIED)
+                if (_board[i, j] == PlayerMarkers.Unoccupied)
                     return false;
 
         return true;
     }
 
-    public TcpClient? GetWinner()
+    public WebSocket? GetWinner()
     {
         for (var i = 0; i < Rows; i++)
         {
             if (_board[i, 0] == _board[i, 1] && 
                 _board[i, 1] == _board[i, 2] &&
-                _board[i, 0] != PlayerMarkers.UNOCCUPIED)
-                return _board[i, 0] == PlayerMarkers.X ? _playerX : _playerY;
+                _board[i, 0] != PlayerMarkers.Unoccupied)
+                return _board[i, 0] == PlayerMarkers.PlayerOne ? _playerX : _playerY;
             
             if (_board[0, i] == _board[1, i] && 
                 _board[1, i] == _board[2, i] &&
-                _board[0, i] != PlayerMarkers.UNOCCUPIED)
-                return _board[0, i] == PlayerMarkers.X ? _playerX : _playerY;
+                _board[0, i] != PlayerMarkers.Unoccupied)
+                return _board[0, i] == PlayerMarkers.PlayerOne ? _playerX : _playerY;
         }
 
         if (_board[0, 0] == _board[1, 1] &&
             _board[1, 1] == _board[2, 2] &&
-            _board[0, 0] != PlayerMarkers.UNOCCUPIED)
-            return _board[0, 0] == PlayerMarkers.X ? _playerX : _playerY;
+            _board[0, 0] != PlayerMarkers.Unoccupied)
+            return _board[0, 0] == PlayerMarkers.PlayerOne ? _playerX : _playerY;
 
         if (_board[2, 0] == _board[1, 1] &&
             _board[1, 1] == _board[0, 2] &&
-            _board[2, 0] != PlayerMarkers.UNOCCUPIED)
-            return _board[2, 0] == PlayerMarkers.X ? _playerX : _playerY;
+            _board[2, 0] != PlayerMarkers.Unoccupied)
+            return _board[2, 0] == PlayerMarkers.PlayerOne ? _playerX : _playerY;
 
         return null;
     }
@@ -105,7 +106,7 @@ public class TicTacToe : Games
         var legalMoves = new List<int>();
         for(var i = 0; i < Rows; i++)
             for(var j = 0; j < Cols; j++)
-                if(_board[i, j] == PlayerMarkers.UNOCCUPIED)
+                if(_board[i, j] == PlayerMarkers.Unoccupied)
                     legalMoves.Add(i * Rows + j);
 
         return legalMoves;
@@ -120,7 +121,7 @@ public class TicTacToe : Games
         var row = move / 3;
         var col = move % 3;
 
-        _board[row, col] = moveCount % 2 == 0 ? PlayerMarkers.X : PlayerMarkers.O;
+        _board[row, col] = moveCount % 2 == 0 ? PlayerMarkers.PlayerOne : PlayerMarkers.PlayerTwo;
         return true;
     }
 
@@ -129,11 +130,4 @@ public class TicTacToe : Games
         var boardState = string.Join(',', _board.Cast<PlayerMarkers>());
         return boardState;
     }
-}
-
-internal enum PlayerMarkers
-{
-    UNOCCUPIED,
-    X,
-    O,
 }

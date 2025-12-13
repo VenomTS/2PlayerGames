@@ -4,7 +4,7 @@ using Shared.Messages;
 
 namespace Server;
 
-public class GameHandler(Games game)
+public class GameHandler(IGames game)
 {
     private int _moveCount;
 
@@ -31,17 +31,18 @@ public class GameHandler(Games game)
         {
             gameState = game.GetGameState();
             message = nameof(GameInfo.BOARD_STATE) + ";" + gameState;
-            await Messaging.SendMessage(movePlayer.GetStream(), nonMovePlayer.GetStream(), message);
+            await Messaging.SendMessage(movePlayer, nonMovePlayer, message);
 
             var legalMoves = game.GetLegalMoves();
-            await Messaging.SendMessage(movePlayer.GetStream(), nameof(GameInfo.YOUR_TURN) + ";" + legalMoves);
-            await Messaging.SendMessage(nonMovePlayer.GetStream(), nameof(GameInfo.OPPONENT_TURN));
+            var legalMovesReadable = string.Join(",", legalMoves);
+            await Messaging.SendMessage(movePlayer, nameof(GameInfo.YOUR_TURN) + ";" + legalMovesReadable);
+            await Messaging.SendMessage(nonMovePlayer, nameof(GameInfo.OPPONENT_TURN));
 
             var response = "";
             while (!response.Contains(nameof(GameInfo.MAKE_MOVE)))
-                response = await Messaging.ReceiveMessage(movePlayer.GetStream());
+                response = await Messaging.ReceiveMessage(movePlayer);
             
-            var success = int.TryParse(message.Split(";")[1], out var move);
+            var success = int.TryParse(response.Split(";")[1], out var move);
             if (!success)
                 continue;
 
@@ -54,22 +55,20 @@ public class GameHandler(Games game)
         
         gameState = game.GetGameState();
         message = nameof(GameInfo.BOARD_STATE) + ";" + gameState;
-        await Messaging.SendMessage(movePlayer.GetStream(), nonMovePlayer.GetStream(), message);
+        await Messaging.SendMessage(movePlayer, nonMovePlayer, message);
 
         var winner = game.GetWinner();
         if (winner == null)
-            await Messaging.SendMessage(movePlayer.GetStream(), nonMovePlayer.GetStream(),
-                nameof(GameInfo.GAME_ENDED) + ";" + nameof(GameInfo.DRAW));
-
-        if (winner == movePlayer)
+            await Messaging.SendMessage(movePlayer, nonMovePlayer, nameof(GameInfo.DRAW));
+        else if (winner == movePlayer)
         {
-            await Messaging.SendMessage(movePlayer.GetStream(), nameof(GameInfo.YOU_WON));
-            await Messaging.SendMessage(nonMovePlayer.GetStream(), nameof(GameInfo.YOU_LOST));
+            await Messaging.SendMessage(movePlayer, nameof(GameInfo.YOU_WON));
+            await Messaging.SendMessage(nonMovePlayer, nameof(GameInfo.YOU_LOST));
         }
         else
         {
-            await Messaging.SendMessage(nonMovePlayer.GetStream(), nameof(GameInfo.YOU_WON));
-            await Messaging.SendMessage(movePlayer.GetStream(), nameof(GameInfo.YOU_LOST));
+            await Messaging.SendMessage(nonMovePlayer, nameof(GameInfo.YOU_WON));
+            await Messaging.SendMessage(movePlayer, nameof(GameInfo.YOU_LOST));
         }
     }
 }

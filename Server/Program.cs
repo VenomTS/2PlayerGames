@@ -1,11 +1,12 @@
-﻿using System.Net.Sockets;
+﻿using DotNetEnv;
 
 namespace Server;
 
-class Program
+internal static class Program
 {
-    static async Task Main(string[] args)
+    static async Task Main()
     {
+        Env.Load();
         var server = new Server();
         await server.StartServer();
     }

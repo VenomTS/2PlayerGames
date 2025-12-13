@@ -1,4 +1,5 @@
-using System.Net.Sockets;
+using System.Net;
+using System.Net.WebSockets;
 using Shared;
 using Shared.Games;
 using Shared.Messages;
@@ -7,14 +8,19 @@ namespace Server;
 
 public class Server
 {
-    private static readonly Dictionary<GameType, TcpClient> GamesQueue = new();
+    private static readonly Dictionary<GameType, WebSocket> GamesQueue = new();
     
     private bool _isRunning;
-    
+
     public async Task StartServer()
     {
-        var serverEndPoint = Constants.ServerEndPoint;
-        var listener = new TcpListener(serverEndPoint);
+        var environmentPort = Environment.GetEnvironmentVariable("PORT");
+        if(environmentPort == null)
+            throw new Exception("Environment variable PORT not found");
+        var port = int.Parse(environmentPort);
+        
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://+:{port}/ws/");
         listener.Start();
         _isRunning = true;
 
@@ -22,9 +28,21 @@ public class Server
         {
             while (_isRunning)
             {
-                var client = await listener.AcceptTcpClientAsync();
-
-                _ = Task.Run(() => HandleClientAsync(client));
+                var context = await listener.GetContextAsync();
+                
+                if (context.Request.IsWebSocketRequest)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        var wsContext = await context.AcceptWebSocketAsync(null);
+                        await HandleClientAsync(wsContext.WebSocket);
+                    });
+                }
+                else
+                {
+                    context.Response.StatusCode = 400;
+                    context.Response.Close();
+                }
             }
         }
         finally
@@ -33,26 +51,52 @@ public class Server
             _isRunning = false;
         }
     }
-
-    private static async Task HandleClientAsync(TcpClient client)
+    
+    private async Task HandleClientAsync(WebSocket client)
     {
-        var gameType = await Messaging.ReceiveMessage(client.GetStream());
-
+        var gameType = await Messaging.ReceiveMessage(client);
+        
         switch (gameType)
         {
             case nameof(GameType.TIC_TAC_TOE):
             {
+                await Messaging.SendMessage(client, nameof(GameInfo.ENTER_QUEUE));
                 if (GamesQueue.TryAdd(GameType.TIC_TAC_TOE, client))
-                {
-                    await Messaging.SendMessage(client.GetStream(), nameof(GameInfo.ENTER_QUEUE));
                     return;
-                }
+                
                 var playerOne = GamesQueue[GameType.TIC_TAC_TOE];
                 var playerTwo = client;
 
                 GamesQueue.Remove(GameType.TIC_TAC_TOE);
+                
+                await Messaging.SendMessage(playerOne, playerTwo, nameof(GameInfo.START_GAME));
 
                 var game = new TicTacToe([playerOne, playerTwo]);
+
+                var gameHandler = new GameHandler(game);
+                gameHandler.Initialize();
+
+                _ = Task.Run(() => gameHandler.Start());
+                
+                Console.WriteLine("Playing TTT");
+                
+                break;
+            }
+
+            case nameof(GameType.CONNECT_FOUR):
+            {
+                await Messaging.SendMessage(client, nameof(GameInfo.ENTER_QUEUE));
+                if (GamesQueue.TryAdd(GameType.CONNECT_FOUR, client))
+                    return;
+                
+                var playerOne = GamesQueue[GameType.CONNECT_FOUR];
+                var playerTwo = client;
+
+                GamesQueue.Remove(GameType.CONNECT_FOUR);
+                
+                await Messaging.SendMessage(playerOne, playerTwo, nameof(GameInfo.START_GAME));
+
+                var game = new ConnectFour([playerOne, playerTwo]);
 
                 var gameHandler = new GameHandler(game);
                 gameHandler.Initialize();
@@ -62,45 +106,8 @@ public class Server
             }
             
             default:
-                await Messaging.SendMessage(client.GetStream(), nameof(GameInfo.GAME_NOT_FOUND));
+                await Messaging.SendMessage(client, nameof(GameInfo.GAME_NOT_FOUND));
                 break;
         }
     }
-
-    // private async Task HandleTicTacToe(TicTacToe ttt)
-    // {
-    //     var currentPlayer = ttt.GetCurrentPlayer();
-    //     var waitingPlayer = ttt.GetWaitingPlayer();
-    //     while (!ttt.IsFinished().status)
-    //     {
-    //         currentPlayer = ttt.GetCurrentPlayer();
-    //         waitingPlayer = ttt.GetWaitingPlayer();
-    //
-    //         var board = ttt.GetBoard();
-    //
-    //         await Messaging.SendMessage(currentPlayer.GetStream(), $"board {board}");
-    //         await Messaging.SendMessage(waitingPlayer.GetStream(), $"board {board}");
-    //         
-    //         await Messaging.SendMessage(currentPlayer.GetStream(), "play");
-    //         await Messaging.SendMessage(waitingPlayer.GetStream(), "wait");
-    //
-    //         var message = await Messaging.ReceiveMessage(currentPlayer.GetStream());
-    //
-    //         int.TryParse(message, out var result);
-    //
-    //         var row = (result - 1) / 3;
-    //         var col = (result - 1) % 3;
-    //
-    //         ttt.MakePlay(row, col);
-    //     }
-    //
-    //     var endBoard = ttt.GetBoard();
-    //     var winner = ttt.IsFinished().winner;
-    //     
-    //     await Messaging.SendMessage(currentPlayer.GetStream(), $"board {endBoard}");
-    //     await Messaging.SendMessage(waitingPlayer.GetStream(), $"board {endBoard}");
-    //
-    //     await Messaging.SendMessage(currentPlayer.GetStream(), $"end {winner}");
-    //     await Messaging.SendMessage(waitingPlayer.GetStream(), $"end {winner}");
-    // }
 }
